@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f766e">
+<title>Fisio Express · Pago de la reserva</title>
+<style>
+  :root { --verde: #0f766e; --verde-claro: #e6f4f2; --texto: #1f2933; --gris: #6b7280; --borde: #e5e7eb; --rojo: #b42318; --fondo: #f7f8f8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--texto); background: var(--fondo);
+         min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); }
+  main { width: 100%; max-width: 420px; background: #fff; border: 1px solid var(--borde); border-radius: 16px; padding: 28px 22px; }
+  .marca { font-weight: 700; font-size: 15px; letter-spacing: .02em; color: var(--verde); margin: 0 0 18px; }
+  h1 { font-size: 22px; line-height: 1.25; margin: 0 0 6px; }
+  .importe { font-size: 40px; font-weight: 700; letter-spacing: -.02em; margin: 14px 0 4px; }
+  p { margin: 0 0 14px; color: var(--gris); }
+  .botones { display: grid; gap: 10px; margin: 22px 0 8px; }
+  button, .boton { appearance: none; border: 0; border-radius: 12px; padding: 15px 18px; font: inherit; font-weight: 600; cursor: pointer; text-align: center; text-decoration: none; display: block; }
+  .principal { background: var(--verde); color: #fff; }
+  .secundario { background: var(--verde-claro); color: var(--verde); }
+  button:disabled { opacity: .6; cursor: default; }
+  .seguro { font-size: 13px; color: var(--gris); display: flex; gap: 8px; align-items: center; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--borde); }
+  .estado-ok h1 { color: var(--verde); } .estado-ko h1 { color: var(--rojo); }
+  .oculto { display: none; }
+</style>
+</head>
+<body>
+<main id="caja" aria-live="polite">
+  <p class="marca">FISIO EXPRESS · Tu fisio de guardia</p>
+  <h1 id="titulo">Cargando…</h1>
+  <div id="importe" class="importe oculto"></div>
+  <p id="texto"></p>
+  <div id="botones" class="botones"></div>
+  <div class="seguro"><span aria-hidden="true">🔒</span><span>Pago seguro del TPV de BBVA (Redsys). Fisio Express no ve ni guarda los datos de tu tarjeta.</span></div>
+</main>
+<script>
+  // Página de pago de la reserva (Javi 14/12). No guarda nada: pide a la función «pago» los datos firmados y envía al paciente al TPV del BBVA.
+  const API = "https://pkiuyybvifdyerekcqes.supabase.co/functions/v1/pago";
+  const WHATSAPP = "15551879401"; // número del bot (pruebas). Cambiar al 34662104875 con la migración al número real.
+  const BIZUM = true;             // botón «Pagar con Bizum» (necesita Bizum activado en el terminal del BBVA)
+
+  const q = new URLSearchParams(location.search);
+  const id = q.get("p") || "", vuelta = q.get("r");
+  const $ = (x) => document.getElementById(x);
+  const eur = (n) => n.toLocaleString("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: Number.isInteger(n) ? 0 : 2 });
+  const volver = `<a class="boton secundario" href="https://wa.me/${WHATSAPP}">Volver a WhatsApp</a>`;
+
+  function pinta(titulo, texto, botones = "", importe, clase = "") {
+    $("titulo").textContent = titulo; $("texto").textContent = texto; $("botones").innerHTML = botones;
+    $("importe").textContent = importe != null ? eur(importe) : ""; $("importe").classList.toggle("oculto", importe == null);
+    $("caja").className = clase;
+  }
+  async function api(cuerpo) {
+    const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo) });
+    return r.json();
+  }
+  function botonesPago() {
+    $("botones").innerHTML = `<button class="principal" id="tarjeta">Pagar con tarjeta</button>` + (BIZUM ? `<button class="secundario" id="bizum">Pagar con Bizum</button>` : "");
+    $("tarjeta").onclick = () => pagar(false);
+    if (BIZUM) $("bizum").onclick = () => pagar(true);
+  }
+  const MOTIVOS = {
+    pagado: ["Esta reserva ya está pagada ✅", "No tienes que hacer nada más. Te hemos confirmado la cita por WhatsApp."],
+    anulado: ["Este enlace ya no es válido", "Tu cita ha cambiado y te hemos mandado un enlace nuevo por WhatsApp. Usa ese, por favor."],
+    no_existe: ["No encontramos este pago", "Abre el enlace directamente desde el mensaje de WhatsApp. Si sigue sin funcionar, escríbenos."],
+    apagado: ["El pago online no está disponible ahora", "Escríbenos por WhatsApp y te ayudamos a reservar."],
+    error: ["Algo ha fallado", "Inténtalo de nuevo en un momento. Si sigue fallando, escríbenos por WhatsApp."],
+  };
+  function motivo(m) { const [t, x] = MOTIVOS[m] || MOTIVOS.error; pinta(t, x, volver, null, m === "pagado" ? "estado-ok" : ""); }
+
+  async function pagar(bizum) {
+    document.querySelectorAll("button").forEach((b) => b.disabled = true);
+    try {
+      const r = await api({ p: id, bizum });
+      if (!r.ok) return motivo(r.motivo);
+      const f = document.createElement("form");
+      f.method = "POST"; f.action = r.url;
+      for (const [k, v] of Object.entries(r.campos)) { const i = document.createElement("input"); i.type = "hidden"; i.name = k; i.value = v; f.appendChild(i); }
+      document.body.appendChild(f); f.submit();
+    } catch { motivo("error"); }
+  }
+
+  async function inicio() {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return motivo("no_existe");
+    let e;
+    try { e = await api({ p: id, estado: true }); } catch { return motivo("error"); }
+    if (e.estado === "no_existe") return motivo("no_existe");
+    if (e.estado === "anulado") return motivo("anulado");
+    if (e.estado === "pagado") return pinta("¡Reserva pagada! ✅", "Ya te hemos confirmado la cita por WhatsApp, con el nombre y la ubicación de la clínica.", volver, e.euros, "estado-ok");
+    if (vuelta === "ok") {
+      // El banco avisa en unos segundos: se mira otra vez antes de dar el pago por recibido.
+      pinta("Comprobando el pago…", "Un momento, estamos esperando la confirmación del banco.", "", e.euros);
+      for (let i = 0; i < 6; i++) {
+        await new Promise((r) => setTimeout(r, 2500));
+        const x = await api({ p: id, estado: true }).catch(() => ({}));
+        if (x.estado === "pagado") return pinta("¡Reserva pagada! ✅", "Ya te hemos confirmado la cita por WhatsApp, con el nombre y la ubicación de la clínica.", volver, e.euros, "estado-ok");
+      }
+      return pinta("Pago recibido", "En cuanto el banco lo confirme te escribimos por WhatsApp con todos los datos de la clínica.", volver, e.euros, "estado-ok");
+    }
+    if (vuelta === "ko" || e.estado === "denegado") {
+      pinta("No se ha completado el pago", "No se ha cobrado nada. Puedes intentarlo otra vez, con otra tarjeta o con Bizum.", "", e.euros, "estado-ko");
+      return botonesPago();
+    }
+    pinta("Reserva de tu cita", "Pagas ahora la reserva y el resto en la clínica. En cuanto se complete, te confirmamos la cita por WhatsApp.", "", e.euros);
+    botonesPago();
+  }
+  inicio();
+</script>
+</body>
+</html>
