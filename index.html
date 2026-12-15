@@ -65,6 +65,7 @@
   const MOTIVOS = {
     pagado: ["Esta reserva ya está pagada ✅", "No tienes que hacer nada más. Te hemos confirmado la cita por WhatsApp."],
     anulado: ["Este enlace ya no es válido", "Tu cita ha cambiado y te hemos mandado un enlace nuevo por WhatsApp. Usa ese, por favor."],
+    caducado: ["Este enlace ha caducado", "Como no recibimos el pago a tiempo, liberamos la cita. Escríbenos por WhatsApp y te buscamos otra."],
     no_existe: ["No encontramos este pago", "Abre el enlace directamente desde el mensaje de WhatsApp. Si sigue sin funcionar, escríbenos."],
     apagado: ["El pago online no está disponible ahora", "Escríbenos por WhatsApp y te ayudamos a reservar."],
     error: ["Algo ha fallado", "Inténtalo de nuevo en un momento. Si sigue fallando, escríbenos por WhatsApp."],
@@ -88,7 +89,8 @@
     let e;
     try { e = await api({ p: id, estado: true }); } catch { return motivo("error"); }
     if (e.estado === "no_existe") return motivo("no_existe");
-    if (e.estado === "anulado") return motivo("anulado");
+    if (e.estado === "anulado" || e.estado === "caducado") return motivo(e.estado);
+    if (e.estado === "devuelto") return pinta("Reserva devuelta", "Te hemos devuelto el importe de la reserva. Si necesitas otra cita, escríbenos por WhatsApp.", volver, e.euros);
     if (e.estado === "pagado") return pinta("¡Reserva pagada! ✅", "Ya te hemos confirmado la cita por WhatsApp, con el nombre y la ubicación de la clínica.", volver, e.euros, "estado-ok");
     if (vuelta === "ok") {
       // El banco avisa en unos segundos: se mira otra vez antes de dar el pago por recibido.
